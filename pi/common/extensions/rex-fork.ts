@@ -1,19 +1,17 @@
 /**
  * Rex Fork Extension
  *
- * Forks the current Pi session into a new Rex split, tab (window), or floating
- * pane while keeping the parent session open and untouched.
+ * Forks the current Pi session at the current message into a Rex split, tab,
+ * or float pane while keeping the parent session untouched. Leaves Pi's
+ * built-in `/fork` and `/clone` commands unchanged.
  *
- * Hooks:
- * - `session_before_fork`: prompts where to open `/fork` and `/clone` when
- *   running inside Rex (Split, Tab, Floating, or Current pane).
- *
- * Commands:
- * - `/rex-fork [--split|--tab|--float] [prompt]`: forks at the current leaf
- *   and asks whether to open the fork in a Split, Tab, or Floating pane.
+ * Command:
+ * - `/rf [split|tab|float|pane] [prompt]`
+ *   Defaults to a Rex split. Optional first word overrides placement.
  */
 
 import { SessionManager, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { AutocompleteItem } from "@earendil-works/pi-tui";
 import { execFile, spawn } from "node:child_process";
 import { accessSync, constants, existsSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
@@ -31,6 +29,28 @@ interface RexBlockInspectResult {
 const DEFAULT_FLOAT_BOUNDS: [number, number, number, number] = [0.1, 0.08, 0.8, 0.84];
 const REX_TIMEOUT_MS = 10_000;
 const MACOS_REX_FALLBACK = "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex";
+
+const OVERRIDE_MAP: Record<string, RexPlacement> = {
+	split: "split",
+	"--split": "split",
+	tab: "tab",
+	"--tab": "tab",
+	window: "tab",
+	"--window": "tab",
+	float: "floating",
+	"--float": "floating",
+	floating: "floating",
+	"--floating": "floating",
+	pane: "floating",
+	"--pane": "floating",
+};
+
+const COMPLETIONS: AutocompleteItem[] = [
+	{ value: "split", label: "split", description: "Open fork in a Rex split (default)" },
+	{ value: "tab", label: "tab", description: "Open fork in a new Rex tab" },
+	{ value: "float", label: "float", description: "Open fork in a Rex float pane" },
+	{ value: "pane", label: "pane", description: "Open fork in a Rex float pane" },
+];
 
 function isExecutable(filePath: string): boolean {
 	try {
@@ -138,16 +158,13 @@ function buildLabel(sessionName: string | undefined): string {
 	return compact.length > 34 ? `fork: ${compact.slice(0, 31)}...` : `fork: ${compact}`;
 }
 
-function createForkedSessionFile(ctx: ExtensionContext, targetLeafId: string | null): string | undefined {
+function createForkedSessionFile(ctx: ExtensionContext, targetLeafId: string): string | undefined {
 	const sessionFile = ctx.sessionManager.getSessionFile();
 	if (!sessionFile) {
 		throw new Error("Cannot fork an ephemeral (--no-session) session into Rex.");
 	}
 	if (!existsSync(sessionFile)) {
 		throw new Error("Send a message before you fork this session.");
-	}
-	if (!targetLeafId) {
-		return undefined;
 	}
 
 	const sessionDir = ctx.sessionManager.getSessionDir();
@@ -226,25 +243,30 @@ async function openInRex(options: {
 	await runCommand(rexBin, ["api", "call", "-s", sessionId, method, "-"], JSON.stringify(payload));
 }
 
-function parseCommandArgs(rawArgs: string): { placement?: RexPlacement; prompt?: string } {
+function parseRfArgs(rawArgs: string): { placement: RexPlacement; prompt?: string } {
 	const trimmed = rawArgs.trim();
-	if (!trimmed) return {};
-
-	const match = /^--(split|tab|float|floating)(?:\s+([\s\S]*))?$/.exec(trimmed);
-	if (!match) {
-		return { prompt: trimmed };
+	if (!trimmed) {
+		return { placement: "split" };
 	}
 
-	const flag = match[1];
-	const placement: RexPlacement = flag === "split" ? "split" : flag === "tab" ? "tab" : "floating";
-	const prompt = match[2]?.trim() || undefined;
-	return { placement, prompt };
+	const match = /^(\S+)(?:\s+([\s\S]*))?$/.exec(trimmed);
+	if (!match) {
+		return { placement: "split", prompt: trimmed };
+	}
+
+	const override = OVERRIDE_MAP[match[1].toLowerCase()];
+	if (override) {
+		const prompt = match[2]?.trim() || undefined;
+		return { placement: override, prompt };
+	}
+
+	return { placement: "split", prompt: trimmed };
 }
 
 function placementLabel(placement: RexPlacement): string {
 	if (placement === "split") return "Rex split";
 	if (placement === "tab") return "Rex tab";
-	return "Rex floating pane";
+	return "Rex float pane";
 }
 
 function cleanupFile(filePath: string | undefined): void {
@@ -256,78 +278,18 @@ function cleanupFile(filePath: string | undefined): void {
 	}
 }
 
-async function forkIntoRex(
-	pi: ExtensionAPI,
-	ctx: ExtensionContext,
-	options: {
-		placement: RexPlacement;
-		targetLeafId: string | null;
-		initialPrompt?: string;
-	},
-): Promise<boolean> {
-	const blockId = process.env.REX_BLOCK;
-	if (!blockId) {
-		ctx.ui.notify("Not inside a Rex terminal (REX_BLOCK is not set).", "warning");
-		return false;
-	}
-
-	let forkedSessionPath: string | undefined;
-	try {
-		forkedSessionPath = createForkedSessionFile(ctx, options.targetLeafId);
-		await openInRex({
-			placement: options.placement,
-			blockId,
-			cwd: ctx.cwd,
-			label: buildLabel(pi.getSessionName()),
-			forkedSessionPath,
-			initialPrompt: options.initialPrompt,
-		});
-		ctx.ui.notify(`Opened forked session in a ${placementLabel(options.placement)}.`, "info");
-		return true;
-	} catch (error) {
-		cleanupFile(forkedSessionPath);
-		const message = error instanceof Error ? error.message : String(error);
-		ctx.ui.notify(`Rex fork failed: ${message}`, "error");
-		return false;
-	}
-}
-
 export default function (pi: ExtensionAPI) {
-	pi.on("session_before_fork", async (event, ctx) => {
-		if (!process.env.REX_BLOCK || !ctx.hasUI) return;
-
-		const choice = await ctx.ui.select("Open forked session in:", [
-			"Split",
-			"Tab",
-			"Floating",
-			"Current pane",
-		]);
-
-		if (!choice) {
-			return { cancel: true };
-		}
-		if (choice === "Current pane") {
-			return;
-		}
-
-		const placement: RexPlacement =
-			choice === "Split" ? "split" : choice === "Tab" ? "tab" : "floating";
-
-		const selectedEntry = ctx.sessionManager.getEntry(event.entryId);
-		if (!selectedEntry) {
-			ctx.ui.notify("Invalid entry ID for fork.", "error");
-			return { cancel: true };
-		}
-
-		const targetLeafId = event.position === "at" ? selectedEntry.id : selectedEntry.parentId;
-		await forkIntoRex(pi, ctx, { placement, targetLeafId });
-		return { cancel: true };
-	});
-
-	pi.registerCommand("rex-fork", {
-		description: "Fork the current session into a Rex split, tab, or floating pane",
+	pi.registerCommand("rf", {
+		description: "Fork the current session into a Rex split (or tab/float/pane)",
+		getArgumentCompletions: (prefix: string): AutocompleteItem[] | null => {
+			if (prefix.includes(" ")) return null;
+			const lower = prefix.toLowerCase();
+			const matches = COMPLETIONS.filter((item) => item.value.startsWith(lower));
+			return matches.length > 0 ? matches : null;
+		},
 		handler: async (args, ctx) => {
-			if (!process.env.REX_BLOCK) {
+			const blockId = process.env.REX_BLOCK;
+			if (!blockId) {
 				ctx.ui.notify("Not inside a Rex terminal (REX_BLOCK is not set).", "warning");
 				return;
 			}
@@ -338,23 +300,25 @@ export default function (pi: ExtensionAPI) {
 				return;
 			}
 
-			const parsed = parseCommandArgs(args);
-			let placement = parsed.placement;
-			if (!placement) {
-				if (!ctx.hasUI) {
-					ctx.ui.notify("Pass --split, --tab, or --float without a UI.", "warning");
-					return;
-				}
-				const choice = await ctx.ui.select("Fork session into Rex:", ["Split", "Tab", "Floating"]);
-				if (!choice) return;
-				placement = choice === "Split" ? "split" : choice === "Tab" ? "tab" : "floating";
-			}
+			const { placement, prompt } = parseRfArgs(args);
 
-			await forkIntoRex(pi, ctx, {
-				placement,
-				targetLeafId: leafId,
-				initialPrompt: parsed.prompt,
-			});
+			let forkedSessionPath: string | undefined;
+			try {
+				forkedSessionPath = createForkedSessionFile(ctx, leafId);
+				await openInRex({
+					placement,
+					blockId,
+					cwd: ctx.cwd,
+					label: buildLabel(pi.getSessionName()),
+					forkedSessionPath,
+					initialPrompt: prompt,
+				});
+				ctx.ui.notify(`Opened forked session in a ${placementLabel(placement)}.`, "info");
+			} catch (error) {
+				cleanupFile(forkedSessionPath);
+				const message = error instanceof Error ? error.message : String(error);
+				ctx.ui.notify(`Rex fork failed: ${message}`, "error");
+			}
 		},
 	});
 }
