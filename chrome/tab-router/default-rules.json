@@ -1,0 +1,24 @@
+{
+  "windows": [
+    {
+      "name": "main",
+      "groups": [
+        {
+          "title": "Comms",
+          "color": "grey",
+          "match": [
+            "^https://mail\\.google\\.com",
+            "^https://calendar\\.google\\.com"
+          ]
+        },
+        {
+          "title": "GitHub",
+          "color": "green",
+          "match": [
+            "^https://github\\.com/"
+          ]
+        }
+      ]
+    }
+  ]
+}

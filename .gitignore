@@ -20,3 +20,4 @@ pi/settings.json.bak.*
 pi/extensions/view-md/
 pi/extensions/herdr-agent-state.ts
 pi/personal/extensions/browser-tools/node_modules/
+chrome/tab-router/local-rules.json

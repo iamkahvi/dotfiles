@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Tab Router</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #ffffff;
+      --text: #111827;
+      --muted: #6b7280;
+      --border: #d1d5db;
+      --divider: #f3f4f6;
+      --btn-bg: #f9fafb;
+      --btn-hover: #f3f4f6;
+      --status: #065f46;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #1b1f26;
+        --text: #f3f4f6;
+        --muted: #9ca3af;
+        --border: #3a4252;
+        --divider: #2c3340;
+        --btn-bg: #232833;
+        --btn-hover: #2c3340;
+        --status: #34d399;
+      }
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 13px;
+      margin: 0;
+      padding: 12px;
+      width: 320px;
+      color: var(--text);
+      background: var(--bg);
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    h1 {
+      font-size: 14px;
+      margin: 0;
+    }
+    .meta {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .actions {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    button {
+      flex: 1;
+      padding: 6px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--btn-bg);
+      color: var(--text);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button:hover {
+      background: var(--btn-hover);
+    }
+    .status {
+      font-size: 12px;
+      color: var(--status);
+      min-height: 16px;
+      margin-bottom: 8px;
+    }
+    .log-title {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin: 8px 0 4px;
+    }
+    ul {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      max-height: 180px;
+      overflow-y: auto;
+    }
+    li {
+      border-top: 1px solid var(--divider);
+      padding: 5px 0;
+      font-size: 11px;
+    }
+    .target {
+      font-weight: 600;
+      color: var(--text);
+    }
+    .url {
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    label.toggle {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="row">
+    <div>
+      <h1>Tab Router</h1>
+      <div id="summary" class="meta"></div>
+    </div>
+    <label class="toggle">
+      <input id="enabled" type="checkbox" />
+      <span>Active</span>
+    </label>
+  </div>
+
+  <div class="actions">
+    <button id="tidy" type="button">Tidy loose tabs</button>
+    <button id="options" type="button">Rules</button>
+  </div>
+
+  <div id="status" class="status"></div>
+
+  <div class="log-title">Recent moves</div>
+  <ul id="log"></ul>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

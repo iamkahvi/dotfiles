@@ -1,0 +1,516 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Tab Router</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f6f7f9;
+      --surface: #ffffff;
+      --surface-2: #f1f3f6;
+      --surface-3: #e8ecf1;
+      --text: #111827;
+      --muted: #6b7280;
+      --border: #dfe3ea;
+      --border-strong: #c7ceda;
+      --accent: #2563eb;
+      --accent-soft: rgba(37, 99, 235, 0.12);
+      --ok: #059669;
+      --err: #dc2626;
+      --cg-grey: #5f6368;
+      --cg-blue: #1a73e8;
+      --cg-red: #d93025;
+      --cg-yellow: #f9ab00;
+      --cg-green: #188038;
+      --cg-pink: #d01884;
+      --cg-purple: #9334e6;
+      --cg-cyan: #007b83;
+      --cg-orange: #fa903e;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f1116;
+        --surface: #171a21;
+        --surface-2: #1e222b;
+        --surface-3: #272c38;
+        --text: #eef1f6;
+        --muted: #8b95a7;
+        --border: #2a303d;
+        --border-strong: #3b4354;
+        --accent: #60a5fa;
+        --accent-soft: rgba(96, 165, 250, 0.16);
+        --ok: #34d399;
+        --err: #f87171;
+        --cg-grey: #bdc1c6;
+        --cg-blue: #8ab4f8;
+        --cg-red: #f28b82;
+        --cg-yellow: #fdd663;
+        --cg-green: #81c995;
+        --cg-pink: #ff8bcb;
+        --cg-purple: #c58af9;
+        --cg-cyan: #78d9ec;
+        --cg-orange: #fcad70;
+      }
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      font-size: 13px;
+      color: var(--text);
+      background: var(--bg);
+      line-height: 1.45;
+    }
+    main {
+      max-width: 1020px;
+      margin: 0 auto;
+    }
+    code, textarea {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    button {
+      font: inherit;
+      color: var(--text);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 10px;
+      cursor: pointer;
+    }
+    button:hover:not(:disabled) { background: var(--surface-3); }
+    button:disabled { opacity: 0.4; cursor: default; }
+    button.primary {
+      background: var(--text);
+      color: var(--bg);
+      border-color: var(--text);
+      font-weight: 600;
+    }
+    button.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    button.ghost {
+      background: transparent;
+      border-color: transparent;
+      color: var(--muted);
+    }
+    button.ghost:hover:not(:disabled) {
+      background: var(--surface-2);
+      color: var(--text);
+    }
+    button.danger { color: var(--err); }
+
+    input[type="text"], textarea, select {
+      font: inherit;
+      color: var(--text);
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      padding: 6px 9px;
+    }
+    input[type="text"]:focus, textarea:focus, select:focus {
+      outline: 2px solid var(--accent);
+      outline-offset: -1px;
+    }
+
+    .c-grey { --cg: var(--cg-grey); }
+    .c-blue { --cg: var(--cg-blue); }
+    .c-red { --cg: var(--cg-red); }
+    .c-yellow { --cg: var(--cg-yellow); }
+    .c-green { --cg: var(--cg-green); }
+    .c-pink { --cg: var(--cg-pink); }
+    .c-purple { --cg: var(--cg-purple); }
+    .c-cyan { --cg: var(--cg-cyan); }
+    .c-orange { --cg: var(--cg-orange); }
+
+    /* Header */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 18px;
+    }
+    .sub {
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 2px;
+    }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .status {
+      font-size: 12px;
+      margin-right: 4px;
+    }
+    .status.ok { color: var(--ok); }
+    .status.err { color: var(--err); }
+
+    /* Collapsible panels (Test URL, Settings, JSON) */
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
+    }
+    .panel[hidden] { display: none; }
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .panel-head h2 {
+      margin: 0;
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+    .test-grid {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr auto;
+      gap: 8px;
+      align-items: center;
+    }
+    .checks {
+      display: grid;
+      gap: 8px;
+    }
+    .checks label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+    }
+    .json-area {
+      width: 100%;
+      min-height: 280px;
+      font-size: 12px;
+      line-height: 1.45;
+      background: var(--bg);
+      resize: vertical;
+    }
+    .json-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+      align-items: center;
+    }
+
+    /* Priority Rules Table */
+    .table-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: visible;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    th {
+      text-align: left;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      padding: 9px 12px;
+      background: var(--surface-2);
+      border-bottom: 1px solid var(--border);
+      font-weight: 600;
+    }
+    th:first-child { border-top-left-radius: 8px; }
+    th:last-child { border-top-right-radius: 8px; text-align: right; }
+    td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    tr:last-child td { border-bottom: none; }
+    tr.row-winner { background: var(--accent-soft); }
+    tr.row-shadowed { opacity: 0.45; }
+
+    .rank {
+      width: 40px;
+      color: var(--muted);
+      font-weight: 700;
+      padding-top: 13px;
+    }
+    .group-cell {
+      width: 240px;
+    }
+    .group-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .pill-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 6px;
+      font-weight: 600;
+      font-size: 12px;
+      background: var(--cg);
+      color: #111317;
+      border: none;
+      cursor: pointer;
+    }
+    .pill-btn:hover { opacity: 0.9; background: var(--cg); }
+    .group-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .win-select {
+      font-size: 11px;
+      padding: 2px 6px;
+      color: var(--muted);
+      background: var(--surface-2);
+      border-color: var(--border);
+    }
+    .swatch-popover {
+      display: flex;
+      gap: 5px;
+      align-items: center;
+      margin-top: 8px;
+      flex-wrap: wrap;
+    }
+    .swatch {
+      width: 17px;
+      height: 17px;
+      border-radius: 50%;
+      background: var(--cg);
+      border: 2px solid transparent;
+      padding: 0;
+    }
+    .swatch.active { border-color: var(--text); transform: scale(1.1); }
+    .rename-input {
+      width: 150px;
+      padding: 3px 7px;
+      font-size: 12px;
+    }
+
+    /* Patterns */
+    .chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .pattern-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 8px;
+      border-radius: 5px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      max-width: 100%;
+    }
+    .pattern-chip code {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 380px;
+    }
+    .pattern-chip .kind {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .pattern-chip button {
+      padding: 0 3px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1;
+    }
+    .pattern-chip button:hover { color: var(--err); background: transparent; }
+
+    .inline-pat-form {
+      display: flex;
+      gap: 6px;
+      margin-top: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .inline-pat-form input {
+      flex: 1;
+      min-width: 200px;
+      padding: 4px 8px;
+      font-size: 12px;
+    }
+    .inline-pat-form select, .inline-pat-form button {
+      padding: 4px 8px;
+      font-size: 12px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 7px;
+      border-radius: 5px;
+      font-size: 11px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .badge.match {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .row-actions {
+      display: flex;
+      gap: 4px;
+      justify-content: flex-end;
+      white-space: nowrap;
+    }
+    .row-actions button {
+      padding: 3px 7px;
+      font-size: 11px;
+    }
+
+    /* Quick add group bar */
+    .add-bar {
+      display: grid;
+      grid-template-columns: 115px 1fr 150px 100px auto;
+      gap: 8px;
+      margin-top: 12px;
+      padding: 10px 12px;
+      background: var(--surface);
+      border: 1px dashed var(--border-strong);
+      border-radius: 8px;
+      align-items: center;
+    }
+    .add-bar.with-win {
+      grid-template-columns: 115px 1fr 140px 95px 110px auto;
+    }
+
+    .empty {
+      padding: 24px;
+      text-align: center;
+      color: var(--muted);
+    }
+
+    @media (max-width: 780px) {
+      .test-grid, .add-bar, .add-bar.with-win {
+        grid-template-columns: 1fr 1fr;
+      }
+      .group-cell { width: auto; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>Tab Router</h1>
+        <div class="sub">Top row wins first. Each tab group is one row.</div>
+      </div>
+      <div class="toolbar">
+        <span id="status" class="status"></span>
+        <button id="toggleTest" type="button">Test URL</button>
+        <button id="toggleSettings" type="button">Settings</button>
+        <button id="toggleJson" type="button">JSON</button>
+        <button id="addWindowBtn" type="button">+ Window</button>
+      </div>
+    </header>
+
+    <section id="testPanel" class="panel" hidden>
+      <div class="panel-head">
+        <h2>Test URL</h2>
+        <button id="closeTest" type="button" class="ghost">Close</button>
+      </div>
+      <div class="test-grid">
+        <input id="testUrl" type="text" placeholder="https://github.com/org/repo/pull/123" />
+        <input id="testTitle" type="text" placeholder="Optional tab title" />
+        <span id="testBadge" class="badge">Enter a URL</span>
+      </div>
+    </section>
+
+    <section id="settingsPanel" class="panel" hidden>
+      <div class="panel-head">
+        <h2>Settings</h2>
+        <button id="closeSettings" type="button" class="ghost">Close</button>
+      </div>
+      <div class="checks">
+        <label><input id="enabled" type="checkbox" /> Route new tabs automatically</label>
+        <label><input id="overrideOpenerGroup" type="checkbox" /> Move child tabs out of their opener group when another rule matches</label>
+        <label><input id="focusTargetWindow" type="checkbox" /> Focus the target window when an active tab moves</label>
+        <label><input id="expandTargetGroup" type="checkbox" /> Expand a collapsed group when an active tab enters it</label>
+        <label><input id="deduplicate" type="checkbox" /> Focus an open tab with the same URL instead of a duplicate tab</label>
+      </div>
+    </section>
+
+    <section id="jsonPanel" class="panel" hidden>
+      <div class="panel-head">
+        <h2>Rules JSON</h2>
+        <button id="closeJson" type="button" class="ghost">Close</button>
+      </div>
+      <textarea id="rulesText" class="json-area" spellcheck="false"></textarea>
+      <div class="json-bar">
+        <button id="saveJson" class="primary" type="button">Apply JSON</button>
+        <button id="formatJson" type="button">Format</button>
+        <button id="importBtn" type="button">Import JSON</button>
+        <button id="exportBtn" type="button">Export JSON</button>
+        <button id="reloadLocal" type="button">Reload local-rules.json</button>
+        <input id="fileInput" type="file" accept=".json,application/json" hidden />
+      </div>
+    </section>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Tab group</th>
+            <th>URL patterns</th>
+            <th>Priority</th>
+          </tr>
+        </thead>
+        <tbody id="rulesBody"></tbody>
+      </table>
+    </div>
+
+    <div id="addBar" class="add-bar">
+      <select id="newMode" aria-label="Pattern mode">
+        <option value="wildcard">URL wildcard</option>
+        <option value="regex">Regex</option>
+      </select>
+      <input id="newPattern" type="text" placeholder="github.com/org/repo/pull/*" />
+      <input id="newGroup" type="text" placeholder="Tab group name" />
+      <select id="newColor" aria-label="Group color"></select>
+      <select id="newWindow" aria-label="Target window" hidden></select>
+      <button id="addRuleBtn" type="button" class="primary">Add rule</button>
+    </div>
+  </main>
+
+  <script type="module" src="options.js"></script>
+</body>
+</html>

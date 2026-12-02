@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "Tab Router",
+  "version": "1.0.0",
+  "description": "Route new Chrome tabs into target tab groups and windows from tab-rules.json.",
+  "permissions": [
+    "tabs",
+    "tabGroups",
+    "storage"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Tab Router",
+    "default_popup": "popup.html"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  }
+}
