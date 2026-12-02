@@ -155,6 +155,9 @@ link yazi/package.toml "$HOME/.config/yazi/package.toml"
 link herdr/config.toml "$HOME/.config/herdr/config.toml"
 link agents/AGENTS.md "$HOME/.pi/agent/AGENTS.md"
 link scripts/tmux-sessionizer "$HOME/.local/bin/tmux-sessionizer"
+link scripts/vault-web "$HOME/.local/bin/vault-web"
+link vault-web/quartz.config.yaml "$HOME/.config/vault-web/quartz.config.yaml"
+link vault-web/custom.scss "$HOME/.config/vault-web/custom.scss"
 echo
 
 # --------------------------------------------------------------------------

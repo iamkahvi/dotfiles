@@ -1,0 +1,516 @@
+#!/usr/bin/env bash
+#
+# Serve an Obsidian vault locally in a browser with Quartz.
+#
+# Usage:
+#   vault-web [start] [vault_dir] [--port N] [--no-open]
+#   vault-web restart [vault_dir] [--port N] [--no-open]
+#   vault-web fg [vault_dir] [--port N]
+#   vault-web stop
+#   vault-web status
+#   vault-web open
+#   vault-web logs
+#   vault-web update
+#
+# Vault selection order:
+#   1. Explicit [vault_dir] argument.
+#   2. $OBSIDIAN_VAULT environment variable.
+#   3. The open (or most recent) vault in Obsidian's obsidian.json.
+
+set -euo pipefail
+
+DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/vault-web"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/vault-web"
+USER_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/vault-web"
+USER_CONFIG="$USER_CONFIG_DIR/quartz.config.yaml"
+USER_CSS="$USER_CONFIG_DIR/custom.scss"
+QUARTZ_DIR="$DATA_DIR/quartz"
+PID_FILE="$STATE_DIR/server.pid"
+META_FILE="$STATE_DIR/server.env"
+LOG_FILE="$STATE_DIR/server.log"
+CONFIG_FILE="$STATE_DIR/quartz.config.yaml"
+
+DEFAULT_PORT="${VAULT_WEB_PORT:-8090}"
+DEFAULT_WS_PORT="${VAULT_WEB_WS_PORT:-3001}"
+
+usage() {
+  sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+find_node() {
+  local cand
+  for cand in \
+    "$(command -v node 2>/dev/null || true)" \
+    "$HOME/.local/state/tec/toolchain/base_profile/bin/node" \
+    "/opt/homebrew/bin/node" \
+    "/usr/local/bin/node"
+  do
+    if [[ -n "$cand" && -x "$cand" ]]; then
+      local major
+      major="$("$cand" -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
+      if (( major >= 22 )); then
+        echo "$cand"
+        return 0
+      fi
+    fi
+  done
+  echo "error: Node 22 or newer is required." >&2
+  return 1
+}
+
+open_url() {
+  local url="$1"
+  if command -v open >/dev/null 2>&1; then
+    open "$url"
+  elif command -v xdg-open >/dev/null 2>&1; then
+    xdg-open "$url" >/dev/null 2>&1 &
+  else
+    echo "Open in your browser: $url"
+  fi
+}
+
+detect_vault() {
+  if [[ -n "${1:-}" ]]; then
+    python3 -c 'import os, sys; print(os.path.realpath(os.path.expanduser(sys.argv[1])))' "$1"
+    return 0
+  fi
+  if [[ -n "${OBSIDIAN_VAULT:-}" ]]; then
+    python3 -c 'import os, sys; print(os.path.realpath(os.path.expanduser(sys.argv[1])))' "$OBSIDIAN_VAULT"
+    return 0
+  fi
+
+  local cfg
+  for cfg in \
+    "$HOME/Library/Application Support/obsidian/obsidian.json" \
+    "${XDG_CONFIG_HOME:-$HOME/.config}/obsidian/obsidian.json"
+  do
+    if [[ -f "$cfg" ]]; then
+      local found
+      found="$(python3 - "$cfg" <<'PY'
+import json, os, sys
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+vaults = list((data.get("vaults") or {}).values())
+vaults = [v for v in vaults if v.get("path") and os.path.isdir(v["path"])]
+if not vaults:
+    sys.exit(1)
+vaults.sort(key=lambda v: (1 if v.get("open") else 0, v.get("ts", 0)), reverse=True)
+print(os.path.realpath(vaults[0]["path"]))
+PY
+)" || true
+      if [[ -n "$found" ]]; then
+        echo "$found"
+        return 0
+      fi
+    fi
+  done
+
+  echo "error: no Obsidian vault found. Pass a path or set OBSIDIAN_VAULT." >&2
+  return 1
+}
+
+entry_path_for_vault() {
+  local vault="$1"
+  if [[ -f "$vault/index.md" ]]; then
+    echo "/"
+  elif [[ -f "$vault/README.md" || -f "$vault/readme.md" ]]; then
+    echo "/readme"
+  elif [[ -f "$vault/daily_log.md" ]]; then
+    echo "/daily_log"
+  else
+    echo "/"
+  fi
+}
+
+port_is_free() {
+  local port="$1"
+  python3 - "$port" <<'PY'
+import socket, sys
+port = int(sys.argv[1])
+for family, addr in [(socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")]:
+    s = socket.socket(family, socket.SOCK_STREAM)
+    try:
+        s.settimeout(0.2)
+        if s.connect_ex((addr, port)) == 0:
+            sys.exit(1)
+    except OSError:
+        pass
+    finally:
+        s.close()
+sys.exit(0)
+PY
+}
+
+pick_free_port() {
+  local start="$1"
+  local p
+  for (( p = start; p < start + 30; p++ )); do
+    if port_is_free "$p"; then
+      echo "$p"
+      return 0
+    fi
+  done
+  echo "error: no free port near $start." >&2
+  return 1
+}
+
+patch_frontmatter() {
+  local fm="$QUARTZ_DIR/quartz/plugins/builtins/frontmatter.ts"
+  [[ -f "$fm" ]] || return 0
+  python3 - "$fm" <<'PY'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+text = p.read_text(encoding="utf-8")
+marker = "// vault-web: tolerate invalid frontmatter"
+if marker in text:
+    sys.exit(0)
+
+old = """    // YAML/TOML can hold a single value (`--- hello ---`) or a list (`- a`); properties are
+    // key/value pairs
+    if (typeof data !== "object" || data === null || Array.isArray(data)) {
+      const kind = Array.isArray(data) ? "list" : typeof data
+      throw new ContentError(
+        `Invalid frontmatter: expected properties (\\`key: value\\` lines), got a ${kind} (${JSON.stringify(data)})`,
+      )
+    }
+    return data
+  } catch (err) {
+    if (err instanceof ContentError) throw err
+    throw new ContentError(`Invalid frontmatter: ${err instanceof Error ? err.message : err}`, {
+      cause: err,
+    })
+  }"""
+
+new = f"""    {marker}
+    if (typeof data !== "object" || data === null || Array.isArray(data)) {{
+      return {{}}
+    }}
+    return data
+  }} catch {{
+    return {{}}
+  }}"""
+
+if old in text:
+    p.write_text(text.replace(old, new, 1), encoding="utf-8")
+PY
+}
+
+ensure_quartz() {
+  local node_bin="$1"
+  local npm_bin
+  npm_bin="$(dirname "$node_bin")/npm"
+  if [[ ! -x "$npm_bin" ]]; then
+    npm_bin="$(command -v npm)"
+  fi
+
+  mkdir -p "$DATA_DIR" "$STATE_DIR"
+  if [[ ! -d "$QUARTZ_DIR/.git" ]]; then
+    echo "Clone Quartz into $QUARTZ_DIR"
+    git clone --depth 1 https://github.com/jackyzha0/quartz.git "$QUARTZ_DIR"
+    (cd "$QUARTZ_DIR" && "$npm_bin" install --no-audit --no-fund)
+  elif [[ ! -d "$QUARTZ_DIR/node_modules" ]]; then
+    (cd "$QUARTZ_DIR" && "$npm_bin" install --no-audit --no-fund)
+  fi
+  patch_frontmatter
+}
+
+write_config() {
+  local vault="$1"
+  local port="$2"
+  local title
+  title="$(basename "$vault")"
+  mkdir -p "$STATE_DIR"
+
+  local src="$QUARTZ_DIR/quartz.config.default.yaml"
+  if [[ -f "$USER_CONFIG" ]]; then
+    src="$USER_CONFIG"
+  fi
+
+  if [[ -f "$USER_CSS" ]]; then
+    cp "$USER_CSS" "$QUARTZ_DIR/quartz/styles/custom.scss"
+  fi
+
+  python3 - "$src" "$CONFIG_FILE" "$vault" "$title" "$port" <<'PY'
+import json, pathlib, re, sys
+
+src, dst, vault, title, port = sys.argv[1:6]
+text = pathlib.Path(src).read_text(encoding="utf-8")
+
+# Replace AUTO or default pageTitle with the vault folder name.
+text = re.sub(r'^(\s*pageTitle:\s*)(?:AUTO|Quartz 5)\s*$', rf'\g<1>{title}', text, flags=re.M)
+text = re.sub(r'^(\s*baseUrl:\s*).*$', rf'\g<1>localhost:{port}', text, flags=re.M)
+
+# Fallback cleanup when no user config exists yet.
+if src.endswith("quartz.config.default.yaml"):
+    text = text.replace("  analytics:\n    provider: plausible", "  analytics: null")
+    text = text.replace(
+        "  ignorePatterns:\n    - private\n    - templates\n    - .obsidian",
+        "  ignorePatterns:\n    - private\n    - templates\n    - .obsidian\n    - .git\n    - .pi\n    - .claude\n    - scripts\n    - node_modules",
+    )
+    text = text.replace(
+        "      priority:\n        - frontmatter\n        - git\n        - filesystem",
+        "      priority:\n        - frontmatter\n        - filesystem",
+    )
+    text = text.replace(
+        '  - source: "@quartz-community/og-image"\n    enabled: true',
+        '  - source: "@quartz-community/og-image"\n    enabled: false',
+    )
+
+# Attach enabled Obsidian CSS snippets from the vault when @quartz-themes/core is enabled.
+appearance = pathlib.Path(vault) / ".obsidian" / "appearance.json"
+themes_enabled = re.search(r'  - source: "@quartz-themes/core"\n    enabled: true\b', text) is not None
+if appearance.is_file() and themes_enabled and "snippets:" not in text:
+    try:
+        app_data = json.loads(appearance.read_text(encoding="utf-8"))
+        snippets = []
+        for name in app_data.get("enabledCssSnippets") or []:
+            cand = pathlib.Path(vault) / ".obsidian" / "snippets" / f"{name}.css"
+            if cand.is_file():
+                snippets.append(str(cand))
+        if snippets:
+            snippet_block = "      snippets:\n" + "\n".join(f'        - "{s}"' for s in snippets)
+            text = re.sub(
+                r'(  - source: "@quartz-themes/core"\n(?:    .+\n)+?)(?=  - source:|\Z)',
+                lambda m: m.group(1) + snippet_block + "\n",
+                text,
+                count=1,
+            )
+    except Exception:
+        pass
+
+pathlib.Path(dst).write_text(text, encoding="utf-8")
+PY
+}
+
+is_running() {
+  [[ -f "$PID_FILE" ]] || return 1
+  local pid
+  pid="$(cat "$PID_FILE" 2>/dev/null || true)"
+  [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null
+}
+
+stop_server() {
+  if ! is_running; then
+    rm -f "$PID_FILE" "$META_FILE"
+    echo "vault-web is not active."
+    return 0
+  fi
+  local pid
+  pid="$(cat "$PID_FILE")"
+  kill "$pid" 2>/dev/null || true
+  local i
+  for (( i = 0; i < 20; i++ )); do
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.2
+  done
+  if kill -0 "$pid" 2>/dev/null; then
+    kill -9 "$pid" 2>/dev/null || true
+  fi
+  rm -f "$PID_FILE" "$META_FILE"
+  echo "Stopped vault-web (pid $pid)."
+}
+
+show_status() {
+  if is_running; then
+    # shellcheck disable=SC1090
+    source "$META_FILE" 2>/dev/null || true
+    echo "status: active"
+    echo "pid:    $(cat "$PID_FILE")"
+    echo "url:    ${VAULT_URL:-unknown}"
+    echo "vault:  ${VAULT_PATH:-unknown}"
+    echo "config: $USER_CONFIG"
+    echo "css:    $USER_CSS"
+    echo "log:    $LOG_FILE"
+  else
+    rm -f "$PID_FILE" "$META_FILE"
+    echo "status: stopped"
+  fi
+}
+
+cmd_start() {
+  local mode="$1"
+  shift
+  local vault_arg=""
+  local port="$DEFAULT_PORT"
+  local port_explicit=0
+  local do_open=1
+
+  while (( $# > 0 )); do
+    case "$1" in
+      --port)
+        port="$2"
+        port_explicit=1
+        shift 2
+        ;;
+      --no-open)
+        do_open=0
+        shift
+        ;;
+      -h | --help)
+        usage
+        exit 0
+        ;;
+      *)
+        if [[ -z "$vault_arg" ]]; then
+          vault_arg="$1"
+          shift
+        else
+          echo "unknown argument: $1" >&2
+          exit 2
+        fi
+        ;;
+    esac
+  done
+
+  local vault
+  vault="$(detect_vault "$vault_arg")"
+  if [[ ! -d "$vault" ]]; then
+    echo "error: vault directory does not exist: $vault" >&2
+    exit 1
+  fi
+
+  local entry
+  entry="$(entry_path_for_vault "$vault")"
+
+  if [[ "$mode" == bg ]] && is_running; then
+    # shellcheck disable=SC1090
+    source "$META_FILE" 2>/dev/null || true
+    if [[ "${VAULT_PATH:-}" == "$vault" ]]; then
+      echo "Already active at ${VAULT_URL}"
+      [[ "$do_open" -eq 1 ]] && open_url "${VAULT_URL}"
+      return 0
+    fi
+    stop_server
+  fi
+
+  local node_bin
+  node_bin="$(find_node)"
+  ensure_quartz "$node_bin"
+
+  if (( port_explicit == 0 )); then
+    port="$(pick_free_port "$port")"
+  elif ! port_is_free "$port"; then
+    echo "error: port $port is already in use." >&2
+    exit 1
+  fi
+
+  local ws_port
+  ws_port="$(pick_free_port "$DEFAULT_WS_PORT")"
+  write_config "$vault" "$port"
+
+  local url="http://localhost:${port}${entry}"
+  local node_dir
+  node_dir="$(dirname "$node_bin")"
+
+  if [[ "$mode" == fg ]]; then
+    echo "Vault: $vault"
+    echo "URL:   $url"
+    cd "$QUARTZ_DIR"
+    exec env PATH="$node_dir:$PATH" "$node_bin" ./quartz/bootstrap-cli.mjs build \
+      --serve --port "$port" --wsPort "$ws_port" -C "$CONFIG_FILE" -d "$vault"
+  fi
+
+  (
+    cd "$QUARTZ_DIR"
+    nohup env PATH="$node_dir:$PATH" "$node_bin" ./quartz/bootstrap-cli.mjs build \
+      --serve --port "$port" --wsPort "$ws_port" -C "$CONFIG_FILE" -d "$vault" \
+      >"$LOG_FILE" 2>&1 < /dev/null &
+    echo $! >"$PID_FILE"
+  )
+
+  {
+    printf 'VAULT_PATH=%q\n' "$vault"
+    printf 'VAULT_URL=%q\n' "$url"
+    printf 'VAULT_PORT=%q\n' "$port"
+    printf 'VAULT_WS_PORT=%q\n' "$ws_port"
+  } >"$META_FILE"
+
+  local pid
+  pid="$(cat "$PID_FILE")"
+  echo "Build in progress for $vault..."
+
+  local i
+  for (( i = 0; i < 60; i++ )); do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      echo "error: Quartz exited early. Last log lines:" >&2
+      tail -n 25 "$LOG_FILE" >&2
+      rm -f "$PID_FILE" "$META_FILE"
+      exit 1
+    fi
+    if curl -s -o /dev/null "http://localhost:${port}${entry}" 2>/dev/null; then
+      echo "Ready: $url (pid $pid)"
+      [[ "$do_open" -eq 1 ]] && open_url "$url"
+      return 0
+    fi
+    sleep 1
+  done
+
+  echo "error: server did not answer in 60 seconds. Check $LOG_FILE." >&2
+  exit 1
+}
+
+cmd_update() {
+  local node_bin npm_bin
+  node_bin="$(find_node)"
+  npm_bin="$(dirname "$node_bin")/npm"
+  [[ -x "$npm_bin" ]] || npm_bin="$(command -v npm)"
+
+  if [[ ! -d "$QUARTZ_DIR/.git" ]]; then
+    ensure_quartz "$node_bin"
+    echo "Installed Quartz in $QUARTZ_DIR."
+    return 0
+  fi
+
+  git -C "$QUARTZ_DIR" checkout -- quartz/plugins/builtins/frontmatter.ts 2>/dev/null || true
+  git -C "$QUARTZ_DIR" pull --ff-only
+  (cd "$QUARTZ_DIR" && "$npm_bin" install --no-audit --no-fund)
+  patch_frontmatter
+  echo "Updated Quartz in $QUARTZ_DIR."
+}
+
+cmd="${1:-start}"
+case "$cmd" in
+  start)
+    shift || true
+    cmd_start bg "$@"
+    ;;
+  restart)
+    shift
+    stop_server
+    cmd_start bg "$@"
+    ;;
+  fg)
+    shift
+    cmd_start fg "$@"
+    ;;
+  stop)
+    stop_server
+    ;;
+  status)
+    show_status
+    ;;
+  open)
+    if ! is_running; then
+      echo "vault-web is not active. Run 'vault-web' to start it." >&2
+      exit 1
+    fi
+    # shellcheck disable=SC1090
+    source "$META_FILE"
+    open_url "$VAULT_URL"
+    ;;
+  logs)
+    if [[ ! -f "$LOG_FILE" ]]; then
+      echo "No log file at $LOG_FILE." >&2
+      exit 1
+    fi
+    tail -n 50 -f "$LOG_FILE"
+    ;;
+  update)
+    cmd_update
+    ;;
+  -h | --help)
+    usage
+    ;;
+  *)
+    cmd_start bg "$@"
+    ;;
+esac
