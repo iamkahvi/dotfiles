@@ -1,0 +1,41 @@
+# Vault file structure template.
+# [] marks a repeatable pattern. "name:" marks a folder.
+# Excludes dot directories.
+# [WW] is the ISO week number, zero-padded (01-53).
+
+[vault]:
+  AGENTS.md
+  README.md
+  daily_log.md
+
+  logs:
+    [YYYY]:
+      weekly:
+        w[WW]_TODO.md
+
+  agent:
+    [topic] agent.md
+
+  areas:
+    [area]:
+
+  projects:
+    [project]:
+    investigations:
+      [topic]:
+
+  ideas:
+
+  inbox:
+
+  reference:
+    prompts:
+    pi-sessions:
+
+  assets:
+
+  templates:
+
+  scripts:
+
+  archive:

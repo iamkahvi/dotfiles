@@ -1,6 +1,15 @@
 # Obsidian
 
-Templater files for Obsidian vaults. No setup script installs them. Copy them into a vault by hand.
+Templater files and agent instructions for Obsidian vaults. No setup script installs them. Copy them into a vault by hand.
+
+## vault
+
+`vault/` is a template for the agent instructions of a vault. The source is the kpdx work vault.
+
+1. Copy `vault/AGENTS.md` and `vault/reference/vault_structure.yml` to the vault root.
+2. Replace `<collection>` with the qmd collection name of the vault.
+3. Fill in or delete each `<!-- -->` comment.
+4. Add the folders, scripts, and gotchas that only this vault has.
 
 ## new_structure
 
