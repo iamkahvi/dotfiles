@@ -12,13 +12,21 @@ Three local pi packages. Each has `extensions/` and `skills/`.
 `setups/install.sh` links `settings.$DOTFILES_PROFILE.json` to `~/.pi/agent/settings.json`.
 To add an item, put it in a folder. Do not edit the settings files.
 
-The personal browser extension has npm dependencies. The package step in `setups/install.sh`
-installs them and the Playwright Chromium binary. To install them separately, run:
+The package step in `setups/install.sh` installs the personal extension dependencies.
+To install the browser tools separately, run:
 
 ```sh
-npm ci --omit=dev --legacy-peer-deps --ignore-scripts --prefix ~/dotfiles/pi/personal/extensions/browser-tools
-~/dotfiles/pi/personal/extensions/browser-tools/node_modules/.bin/playwright install chromium
+sh ~/dotfiles/pi/personal/extensions/browser-tools/install.sh
 ```
+
+To install Rex `/btw` separately, run:
+
+```sh
+sh ~/dotfiles/pi/personal/extensions/rex-btw/install.sh
+```
+
+The install script applies a patch for Rex versions that require a session ID for API calls.
+Run `/reload` in Pi. Use `/btw` from a Rex terminal in a saved Pi session.
 
 pi writes through the symlink. `/model`, a thinking-level change, and a pi update change the linked file.
 Commit the change, or discard it with `git checkout`.

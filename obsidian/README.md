@@ -56,3 +56,24 @@ These work in file names and in file content:
 - If a target file or an empty target folder exists, the runner stops and changes nothing.
 - With the "Create" command, the Untitled note from Templater becomes the main file. If the type has no files, the runner deletes the Untitled note.
 - Templater syntax in structure files is not run. The runner copies it as plain text.
+
+## Handy Voice Memos
+
+This plugin imports new Apple Voice Memos into `reference/transcripts`. It uses Handy's local Parakeet TDT 0.6B v3 model. It skips memo IDs already in that folder.
+
+### Install in a vault
+
+1. On an Apple silicon Mac, install Handy with `--transcribe-file` support and the Parakeet TDT 0.6B v3 (Q8_0) model.
+2. Install `python3` and `ffmpeg` with Homebrew.
+3. Copy `plugins/handy-voice-memos/` into the vault's `.obsidian/plugins/` folder.
+4. In the vault copy of the plugin, create `data.json` with an import date and a time zone offset:
+
+   ```json
+   { "importSince": "2026-01-01T00:00:00+00:00" }
+   ```
+
+5. Give Obsidian access to Voice Memos in macOS System Settings. Full Disk Access grants Obsidian access beyond Voice Memos.
+6. Reopen Obsidian. Enable **Handy Voice Memos** in **Community plugins**.
+7. Run **Handy Voice Memos: Import new Voice Memos** from the command palette.
+
+To update the plugin, copy only `manifest.json`, `main.js`, and `bridge.py`. Keep `data.json` in the vault. Keep the import date fixed so the plugin can find memos that sync late.

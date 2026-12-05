@@ -123,15 +123,16 @@ if [[ "$RUN_PACKAGES" -eq 1 ]]; then
 
   if [[ "$DOTFILES_PROFILE" == personal ]]; then
     browser_dir="$DOTFILES/pi/personal/extensions/browser-tools"
-    echo "== pi browser dependencies"
+    rex_btw_dir="$DOTFILES/pi/personal/extensions/rex-btw"
+    echo "== pi extension dependencies"
     if [[ "$DRY_RUN" -eq 1 ]]; then
-      echo "  would: npm ci --omit=dev --legacy-peer-deps --ignore-scripts --prefix $browser_dir"
-      echo "  would: $browser_dir/node_modules/.bin/playwright install chromium"
+      echo "  would: sh $browser_dir/install.sh"
+      echo "  would: sh $rex_btw_dir/install.sh"
     elif command -v npm >/dev/null 2>&1; then
-      npm ci --omit=dev --legacy-peer-deps --ignore-scripts --prefix "$browser_dir"
-      "$browser_dir/node_modules/.bin/playwright" install chromium
+      sh "$browser_dir/install.sh"
+      sh "$rex_btw_dir/install.sh"
     else
-      echo "npm is not installed. Install it and rerun the package step for Pi browser tools." >&2
+      echo "npm is not installed. Install it and run the package step again." >&2
     fi
     echo
   fi

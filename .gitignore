@@ -3,6 +3,7 @@
 __pycache__/
 yazi/plugins/
 .claude/
+obsidian/plugins/handy-voice-memos/data.json
 
 # pi state. Never track these names, even if a copy lands under pi/.
 pi/auth.json

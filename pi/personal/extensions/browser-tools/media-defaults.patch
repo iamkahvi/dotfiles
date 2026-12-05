@@ -1,0 +1,13 @@
+diff --git a/src/browser.ts b/src/browser.ts
+--- a/src/browser.ts
++++ b/src/browser.ts
+@@ -402,6 +402,9 @@ async function spawnChromium(headless: boolean): Promise<EndpointFile> {
+         "--no-first-run",
+         "--no-default-browser-check",
+         "--disable-default-apps",
++        "--mute-audio",
++        "--autoplay-policy=document-user-activation-required",
++        "--disable-features=MediaEngagementBypassAutoplayPolicies",
+         "--password-store=basic",
+         "--use-mock-keychain",
+         "--remote-allow-origins=*",
