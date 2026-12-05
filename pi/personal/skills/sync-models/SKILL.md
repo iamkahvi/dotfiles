@@ -31,35 +31,20 @@ Scripts (paths relative to this file's directory):
   need per-model overrides — see the probe-interpretation notes in Procedure step 4b.
 - **Google/Gemini models** (`tailscale-ai`, `api: openai-completions`): work as of
   2026-09-06, but every entry needs `"compat": { "supportsStore": false }` and
-  `gemini-3.*` models additionally depend on the `gemini-thought-signatures` extension.
+  the current Gemini chat models also use the `gemini-thought-signatures` extension.
   Details:
   - **`supportsStore: false` is mandatory for all Gemini models.** pi-ai sends
     `store: false` by default and Gemini's OpenAI-compat endpoint rejects it with
     `400 Unknown name "store": Cannot find field`. Symptom: pi exits 0 with **empty
     output** (the 400 is swallowed in the streaming path), not an error — so empty
     output from a Gemini model means check this first.
-  - **`gemini-3.*` thought signatures.** Gemini 3.x models emit
-    `extra_content.google.thought_signature` on tool calls and require it echoed back
-    on the assistant `tool_calls` of subsequent requests (`400 Function call is
-    missing a thought_signature in functionCall parts` otherwise). pi-ai's
-    `openai-completions` provider drops the field. Fixed by the global extension
-    `~/dotfiles/pi/extensions/gemini-thought-signatures.ts` (loaded via the
-    `extensions` entry in settings.json): it patches `globalThis.fetch` to capture
-    signatures from streamed responses, inject them into replayed assistant
-    tool_calls, and persist them in
-    `~/.pi/agent/cache/gemini-thought-signatures.json` (so resumed sessions work
-    across processes). If the extension is missing or removed, `gemini-3.*` models
-    fail multi-turn tool use; `gemini-2.5.*` models don't emit signatures and work
-    without it.
-  - The extension is a workaround, not a fix. Once pi-ai handles the round-trip
-    natively (check `grep -r extra_content
-    ~/.bun/install/global/node_modules/@mariozechner/pi-ai/dist/providers/openai-completions.js`),
-    it becomes a no-op and can be deleted.
-  - Only the flash models are in models.json so far (user choice). The proxy also
-    serves `gemini-2.5-pro`, `gemini-3.1-pro-preview`, and `gemini-3.5` — untested in
-    pi; probe before adding. The proxy doesn't expose context windows for Gemini, so
-    entries assume `contextWindow: 1048576`; `maxTokens` comes from the proxy's
-    `max_output_tokens`.
+  - **Tool signatures.** Gemini 2.5 Flash, 3, and 4 can require
+    `extra_content.google.thought_signature` on assistant tool calls in later requests.
+    Without it, the proxy can return `400 Function call is missing a thought_signature in functionCall parts`.
+    `~/dotfiles/pi/personal/extensions/gemini-thought-signatures.ts` saves and replays these signatures.
+  - **Thought summaries.** Set `reasoning: true` for these models. The extension requests Google thought summaries and converts them to Pi thought blocks.
+    Test with `--thinking high` and a prompt that requires some analysis. A tool-call test alone does not verify summaries.
+    Verify effort levels against the proxy. Gemini 3.8 Flash and Gemini 4 reject `minimal`.
 
 ## Procedure
 
@@ -117,11 +102,9 @@ Scripts (paths relative to this file's directory):
       strings to per-million-token numbers, e.g. `"0.00000020"` → `0.2`), plus `api` /
       `reasoning` / `compat` overrides as determined above.
 
-   e. **Gemini-backed models** (`gemini-*` ids): every entry needs
-      `"compat": { "supportsStore": false }`, and `gemini-3.*` entries additionally
-      require the `gemini-thought-signatures` extension (verify it exists before
-      adding them — see Known state above). Cost comes from the proxy's pricing
-      fields as in 4d; `maxTokens` from the proxy's `max_output_tokens`.
+   e. **Gemini-backed models** (`gemini-*` IDs): set `"compat": { "supportsStore": false }`.
+      Verify tool replay and thought summaries with the extension (see Known state above).
+      Use the proxy's pricing fields for cost and `max_output_tokens` for `maxTokens`.
 
 5. **Validate JSON**: `python3 -m json.tool ~/.pi/agent/models.json > /dev/null` (or
    `jq . ~/.pi/agent/models.json > /dev/null`) before testing.
