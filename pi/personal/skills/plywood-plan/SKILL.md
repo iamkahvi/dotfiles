@@ -56,6 +56,12 @@ Read `references/design-system.md` and `references/schema.md` before you build t
 3. Keep stock warnings and safety notes visible. Omit interactive controls. Tell the reader to use the listed dimensions, not the diagrams.
 4. Inspect the PDF at the selected paper size. Check for clipped labels, split saw steps, and blank pages.
 
+## Live plan example
+
+[Wall book ledge studio](https://wall-book-ledge-studio.iamkahvi.workers.dev/?w=32&d=4.25&h=10&t=0.5&s=24x48#cut-list) opens the cut list for a 32 in ledge on a 24 × 48 in panel. It shows how one model drives the 3D view, cut list, saw diagrams, CNC export, and print layout.
+
+Use it as a reference for custom single-file plans. It is not a builder template or a required resource.
+
 ## Safety rules to include
 
 Include only crucial, non-obvious table saw safety notes on the cut plan webpage:
